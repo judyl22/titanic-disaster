@@ -8,14 +8,13 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 TRAIN_PATH = DATA_DIR / "train.csv"
 TEST_PATH = DATA_DIR / "test.csv"
 OUTPUT_PATH = DATA_DIR / "predictions.csv"
 
-NUMERIC_FEATURES = ["Age", "Fare", "SibSp", "Parch", "FamilySize"]
+NUMERIC_FEATURES = ["Age", "Fare", "SibSp", "Parch", "FamilySize", "IsAlone"]
 CATEGORICAL_FEATURES = ["Pclass", "Sex", "Embarked"]
 FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
 
@@ -24,6 +23,8 @@ def add_features(df):
     df = df.copy()
     # including the passenger in their family size
     df["FamilySize"] = df["SibSp"] + df["Parch"] + 1
+    # create a feature indicating if the passenger is alone
+    df["IsAlone"] = (df["FamilySize"] == 1).astype(int)
     return df
 
 def create_model():
@@ -37,7 +38,6 @@ def create_model():
     # create the full machine learning pipeline
     model = Pipeline([("preprocessor", preprocessor), ("classifier", LogisticRegression(max_iter=1000, random_state=42))])
     return model
-
 
 def main():
     print("Titanic survival prediction")
@@ -96,7 +96,7 @@ def main():
     print("5. MODEL ACCURACY")
     train_predictions = model.predict(X_train)
     val_predictions = model.predict(X_val)
-    train_accuracy = accuracy_score(y_train, train_predictions )
+    train_accuracy = accuracy_score(y_train, train_predictions)
     val_accuracy = accuracy_score(y_val, val_predictions)
     print(f"Training subset accuracy: {train_accuracy:.4f}")
     print(f"Validation accuracy: {val_accuracy:.4f}")
@@ -104,7 +104,7 @@ def main():
 
     # predict on test.csv
     print("6. TEST DATA PREDICTIONS")
-    # Refit model on all available training labels
+    # refit model on both train and validation data
     final_model = create_model()
     final_model.fit(X, y)
     full_train_predictions = final_model.predict(X)
@@ -125,14 +125,8 @@ def main():
 
     # test accuracy if labels exist
     print("7. TEST ACCURACY")
-    if "Survived" in test.columns:
-        test_accuracy = accuracy_score(test["Survived"], test_predictions)
-        print(f"Test accuracy: {test_accuracy:.4f}")
-    else:
-        print("True test accuracy is unavailable.")
-        print("Kaggle test.csv has no Survived labels.")
-        print("Use validation accuracy as the held-out evaluation metric.")
-
+    print("True test accuracy is unavailable because Kaggle test.csv has no Survived labels.")
+    print(f"Test predictions are already saved to {OUTPUT_PATH}.")
     print("Project completed successfully")
 
 

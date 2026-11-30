@@ -3,7 +3,9 @@ library(dplyr)
 # find the data folder
 data_dir <- Sys.getenv("DATA_DIR", unset = "/app/src/data")
 # allow running outside Docker from repo root
-if (!dir.exists(data_dir) && dir.exists("src/data")) {data_dir <- "src/data"}
+if (!dir.exists(data_dir) && dir.exists("src/data")) {
+  data_dir <- "src/data"
+}
 train_path <- file.path(data_dir, "train.csv")
 test_path <- file.path(data_dir, "test.csv")
 output_path <- file.path(data_dir, "predictions_r.csv")
@@ -17,12 +19,15 @@ get_mode <- function(x) {
 # add FamilySize to a df
 add_features <- function(df) {
   df$FamilySize <- df$SibSp + df$Parch + 1
+  df$IsAlone <- ifelse(df$FamilySize == 1, 1, 0)
   return(df)
 }
 
 # learn imputation settings from training data
 get_cleaning_settings <- function(df) {
-  list(age_median = median(df$Age, na.rm = TRUE), fare_median = median(df$Fare, na.rm = TRUE), embarked_mode = get_mode(df$Embarked))
+  list(age_median = median(df$Age, na.rm = TRUE),
+       fare_median = median(df$Fare, na.rm = TRUE),
+       embarked_mode = get_mode(df$Embarked))
 }
 
 # apply preprocessing consistently
@@ -47,7 +52,8 @@ predict_survival <- function(model, df) {
 }
 
 # model formula
-model_formula <- Survived ~ Pclass + Sex + Age + Fare + Embarked + FamilySize
+model_formula <- Survived ~ Pclass + Sex + Age + Fare +
+  Embarked + FamilySize + IsAlone
 
 # load datasets
 cat("Titanic Survival prediction (R)\n")
@@ -74,25 +80,29 @@ print(table(train$Survived))
 cat("\nOverall survival rate:\n")
 print(mean(train$Survived))
 cat("\nSurvival rate by sex:\n")
-print(train %>% group_by(Sex) %>% summarise( SurvivalRate = mean(Survived), .groups = "drop"))
+print(train %>% group_by(Sex) %>% 
+        summarise(SurvivalRate = mean(Survived), .groups = "drop"))
 cat("\nSurvival rate by passenger class:\n")
-print(train %>% group_by(Pclass) %>% summarise(SurvivalRate = mean(Survived), .groups = "drop"))
+print(train %>% group_by(Pclass) %>% 
+        summarise(SurvivalRate = mean(Survived), .groups = "drop"))
 
 # feature engineering
 cat("\n3. FEATURE ENGINEERING\n")
 train <- add_features(train)
 test <- add_features(test)
 cat("Created FamilySize = SibSp + Parch + 1\n")
+cat("Created IsAlone = (FamilySize == 1)\n")
 cat("Selected model features:\n")
-print(c("Pclass", "Sex", "Age", "Fare", "Embarked", "FamilySize"))
+print(c("Pclass", "Sex", "Age", "Fare", "Embarked", "FamilySize", "IsAlone"))
 cat("\nCleaning plan:\n")
 cat("- Missing Age: training median\n")
 cat("- Missing Fare: training median\n")
 cat("- Missing Embarked: most frequent value\n")
 cat("- Categorical variables: factors\n")
 cat("- Excluded Name, Ticket, Cabin, PassengerId\n")
-cat("First five rows with FamilySize:\n")
-print(head(train[, c("PassengerId", "SibSp", "Parch", "FamilySize")], 5))
+cat("First five rows with FamilySize and IsAlone:\n")
+print(head(train
+           [, c("PassengerId", "SibSp", "Parch", "FamilySize", "IsAlone")], 5))
 
 # train logistic regression
 cat("\n4. TRAINING LOGISTIC REGRESSION\n")
@@ -100,13 +110,15 @@ set.seed(42)
 # 80-20 training-validation split
 survived_idx <- which(train$Survived == 1)
 not_survived_idx <- which(train$Survived == 0)
-training_indices <- c(sample(survived_idx, size = floor(length(survived_idx) * 0.8)),
-  sample(not_survived_idx,size = floor(length(not_survived_idx) * 0.8)))
+training_indices <- c(sample(survived_idx,
+                             size = floor(length(survived_idx) * 0.8)),
+                      sample(not_survived_idx,
+                             size = floor(length(not_survived_idx) * 0.8)))
 train_subset <- train[training_indices, ]
 validation_subset <- train[-training_indices, ]
 cat("Training subset size:", nrow(train_subset), "\n")
 cat("Validation subset size:", nrow(validation_subset), "\n")
-# learn missing-value replacements from training only
+# learn missing value replacements from training only
 settings <- get_cleaning_settings(train_subset)
 train_clean <- clean_data(train_subset, settings)
 validation_clean <- clean_data(validation_subset, settings)
@@ -132,7 +144,7 @@ cat("Validation measures accuracy on held-out data.\n")
 
 # predict on test
 cat("6. TEST DATA PREDICTIONS\n")
-# refit model on the complete training dataset
+# refit model on the complete training dataset, both training and validation
 full_settings <- get_cleaning_settings(train)
 full_train_clean <- clean_data(train, full_settings)
 test_clean <- clean_data(test, full_settings)
@@ -144,7 +156,8 @@ cat(sprintf("Full training set accuracy: %.4f\n", full_train_accuracy))
 test_predictions <- predict_survival(final_model, test_clean)
 cat("Number of test predictions:", length(test_predictions), "\n")
 # create output dataframe
-results <- data.frame(PassengerId = test$PassengerId, Survived = test_predictions)
+results <- data.frame(PassengerId = test$PassengerId,
+                      Survived = test_predictions)
 cat("First ten test predictions:\n")
 print(head(results, 10))
 cat("\nPredicted survival counts:\n")
@@ -153,15 +166,9 @@ print(table(results$Survived))
 write.csv(results, output_path, row.names = FALSE)
 cat("\nSaved predictions to:", output_path, "\n")
 
-
 # test accuracy if labels available
 cat("7. TEST ACCURACY\n")
-if ("Survived" %in% names(test)) {
-  test_accuracy <- mean(test_predictions == test$Survived)
-  cat(sprintf("Test accuracy: %.4f\n", test_accuracy))
-} else {
-  cat("True test accuracy is unavailable.\n")
-  cat("Kaggle test.csv has no Survived labels.\n")
-  cat("Validation accuracy is reported instead.\n")
-}
+cat("True test accuracy is unavailable.\n")
+cat("Kaggle test.csv has no Survived labels.\n")
+cat("Test predictions have been saved to", output_path, "\n")
 cat("\nR project completed\n")
